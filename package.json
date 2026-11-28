@@ -38,5 +38,10 @@
     "compaction",
     "context-window"
   ],
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ccr-wer/dsh-session-compactor.git"
+  },
+  "homepage": "https://github.com/ccr-wer/dsh-session-compactor#readme"
 }
