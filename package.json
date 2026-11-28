@@ -1,0 +1,42 @@
+{
+  "name": "dsh-session-compactor",
+  "version": "0.1.0",
+  "description": "分段压缩：把放不进单次请求的会话区域拆成多段摘要再合并检查点，让超大会话也能完成上下文压缩",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./lib/*": "./lib/*",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "icon": "./icon.svg",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18.17"
+  },
+  "files": [
+    "index.js",
+    "lib/",
+    "locale/",
+    "test/",
+    "README.md",
+    "icon.svg",
+    "cordis.patch.yml"
+  ],
+  "keywords": [
+    "dsh",
+    "compaction",
+    "context-window"
+  ],
+  "license": "MIT"
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Segmented compaction",
+    "description": "Lets oversized sessions compact. When the history a compaction must summarize cannot fit a single request, this plugin summarizes it segment by segment and consolidates the results into one checkpoint, instead of sending one giant request the provider will reject; segmentation starts extra model calls from the second segment on. When the history already fits, behavior is identical to the shipped engine. When segmentation is not possible, such as a single turn group that exceeds the budget on its own or too many segments, it falls back to the shipped single call and logs why. Session logs are only appended to, original user messages stay intact, and /compact and automatic compaction share the same path. Disabling this plugin restores the shipped single-call behavior."
+  }
+}

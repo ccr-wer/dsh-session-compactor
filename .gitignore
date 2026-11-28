@@ -1,0 +1,6 @@
+activation.log
+activation.log.*.test-stash
+node_modules/
+*.tgz
+*.tmp
+.DS_Store

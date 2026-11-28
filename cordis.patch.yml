@@ -1,0 +1,9 @@
+# dsh-session-compactor bundle patch: insert one Host plugin row.
+# Config keys are all optional; omitting them uses the defaults in index.js
+# (mode: segment, safetyFactor: 2 as the floor, maxSafetyFactor: 8, maxChunks: 0,
+# summaryCarryTokens: 16384).
+- insert:
+    - id: session-compactor
+      name: 'dsh-session-compactor'
+      config:
+        mode: segment
