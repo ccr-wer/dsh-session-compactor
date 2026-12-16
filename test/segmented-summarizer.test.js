@@ -91,7 +91,7 @@ test('a region that fits is delegated to the backend unchanged', async () => {
 
 test('an oversized region is summarized segment by segment', async () => {
   const { base, agent, logs } = harness();
-  const region = turns(30, 100_000);
+  const region = turns(30, 50_000);
   const result = await base.summarize({ messages: region }, agent);
   assert.ok(base.calls.length > 1, `expected segmentation, got ${base.calls.length} call`);
   assert.ok(base.calls.length < 30, `expected grouped segments, got ${base.calls.length} calls`);
@@ -120,7 +120,7 @@ test('an oversized region is summarized segment by segment', async () => {
 
 test('every segment request stays inside the routed model window', async () => {
   const { base, agent } = harness();
-  await base.summarize({ messages: turns(30, 100_000) }, agent);
+  await base.summarize({ messages: turns(30, 50_000) }, agent);
   for (const call of base.calls) {
     const tokens = call.messages.reduce((total, message) => total + (message.content[0]?.text.length ?? 0) / 4, 0);
     assert.ok(tokens + 65_536 <= 1_048_576, `a segment would send ${tokens} tokens`);
@@ -129,7 +129,7 @@ test('every segment request stays inside the routed model window', async () => {
 
 test('carried checkpoints are framed as a prior compaction summary', async () => {
   const { base, agent } = harness();
-  await base.summarize({ messages: turns(30, 100_000) }, agent);
+  await base.summarize({ messages: turns(30, 50_000) }, agent);
   const carried = base.calls.slice(1).flatMap((call) =>
     call.messages.filter((message) => message.content[0]?.text.includes('<compacted-summary>')));
   assert.ok(carried.length > 0, 'later segments must receive the consolidated checkpoint');
@@ -138,7 +138,7 @@ test('carried checkpoints are framed as a prior compaction summary', async () =>
 
 test('tools are replayed on the first segment only', async () => {
   const { base, agent } = harness();
-  const input = { tools: [{ name: 'bash', description: 'run a command', parameters: {} }], messages: turns(30, 100_000) };
+  const input = { tools: [{ name: 'bash', description: 'run a command', parameters: {} }], messages: turns(30, 50_000) };
   await base.summarize(input, agent);
   assert.deepEqual(base.calls[0].tools, input.tools);
   assert.ok(base.calls.slice(1).every((call) => call.tools === undefined));
@@ -150,21 +150,21 @@ test('a session with no request header summarizes against the configured model',
     header: null,
     config: { summarizationProvider: 'deepseek-account', summarizationModel: 'deepseek-v4-flash' },
   });
-  await base.summarize({ messages: turns(30, 100_000) }, agent);
+  await base.summarize({ messages: turns(30, 50_000) }, agent);
   assert.ok(base.calls.length > 1, 'header-less imported sessions must still segment');
 });
 
 test('a session with no route at all falls through to the shipped path', async () => {
   const { base, logs } = harness({ header: null });
   const agent = { options: {}, session: { id: 'x', requestHeader: () => undefined, toolHistory: () => [] } };
-  await base.summarize({ messages: turns(30, 100_000) }, agent);
+  await base.summarize({ messages: turns(30, 50_000) }, agent);
   assert.equal(base.calls.length, 1);
   assert.deepEqual(logs, []);
 });
 
 test('a model without a declared context window falls through', async () => {
   const { base, agent, logs } = harness({ contextWindow: Number.NaN });
-  await base.summarize({ messages: turns(30, 100_000) }, agent);
+  await base.summarize({ messages: turns(30, 50_000) }, agent);
   assert.equal(base.calls.length, 1);
   assert.match(logs.map((entry) => entry[1]).join('\n'), /declares no contextWindow/);
 });
@@ -178,7 +178,7 @@ test('a single turn group larger than the budget falls back instead of looping f
 
 test('report mode logs the verdict and keeps the shipped behaviour', async () => {
   const { base, agent, logs } = harness({ options: { mode: 'report' } });
-  await base.summarize({ messages: turns(30, 100_000) }, agent);
+  await base.summarize({ messages: turns(30, 50_000) }, agent);
   assert.equal(base.calls.length, 1);
   assert.match(logs.map((entry) => entry[1]).join('\n'), /mode: report/);
 });
@@ -208,19 +208,19 @@ test('the region is priced through the injected host meter', async () => {
 test('a session with no meter falls back to the local estimate', async () => {
   const { base, agent, ctx } = harness();
   delete ctx.tokenMeter;
-  await base.summarize({ messages: turns(30, 100_000) }, agent);
+  await base.summarize({ messages: turns(30, 50_000) }, agent);
   assert.ok(base.calls.length > 1, 'a missing tokenMeter must not disable segmentation');
 });
 
 test('the floor is two without any provider anchor', async () => {
   const { base, agent, logs } = harness();
-  await base.summarize({ messages: turns(30, 100_000) }, agent);
+  await base.summarize({ messages: turns(30, 50_000) }, agent);
   assert.match(logs.map((entry) => entry[1]).join('\n'), /at a 2\.00× safety factor/,
     'an unanchored heuristic must not be trusted at the chars/4 density');
 });
 
 test('a past summary tells the planner how much the heuristic under-priced this session', async () => {
-  const { base, agent, logs } = harness();
+  const { base, agent, logs } = harness({ options: { maxChunkTokens: 0 } });
   await base.summarize({ messages: turns(12, 100_000) }, agent);
   const floorCalls = base.calls.length;
   base.calls.length = 0;
@@ -255,15 +255,29 @@ test('the pre-send guard scales the carried checkpoint by the safety factor', as
   const { base, agent } = harness({ checkpointTokens: 600_000 });
   await assert.rejects(
     () => base.summarize({ messages: turns(6, 100_000) }, agent),
-    /segment 2 of 2 would send .* refusing the request/,
+    /segment 2 of \d+ would send .* refusing the request/,
   );
   assert.equal(base.calls.length, 1, 'segment 1 goes out before the oversized checkpoint is caught');
+});
+
+test('a high safety factor with a large static prefix still produces legal segments', async () => {
+  const { base, agent } = harness({ options: { safetyFactor: 8, maxSafetyFactor: 8 } });
+  const messages = [
+    { role: 'system', content: [para(18_000)] },
+    ...turns(8, 80_000),
+  ];
+  await base.summarize({ messages }, agent);
+  assert.ok(base.calls.length > 1, `expected segmentation, got ${base.calls.length} call`);
+  for (const call of base.calls) {
+    const tokens = call.messages.reduce((total, message) => total + (message.content[0]?.text.length ?? 0) / 4, 0);
+    assert.ok(tokens + 65_536 <= 1_048_576, `a segment would send ${tokens} tokens`);
+  }
 });
 
 test('installing twice does not stack decorators', async () => {
   const { base, ctx, agent } = harness();
   const again = installSegmentedSummarizer(base, ctx, {});
-  await base.summarize({ messages: turns(30, 100_000) }, agent);
+  await base.summarize({ messages: turns(30, 50_000) }, agent);
   assert.ok(base.calls.length > 1);
   assert.ok(base.calls.length < 100, 'a stacked decorator would explode the call count');
   again();
@@ -272,6 +286,6 @@ test('installing twice does not stack decorators', async () => {
 test('restoring the hook returns the shipped single-call path', async () => {
   const { base, agent, restore } = harness();
   restore();
-  await base.summarize({ messages: turns(30, 100_000) }, agent);
+  await base.summarize({ messages: turns(30, 50_000) }, agent);
   assert.equal(base.calls.length, 1);
 });

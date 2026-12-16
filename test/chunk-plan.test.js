@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   estimateBlock,
   estimateMsg,
+  estimateMsgs,
   packChunks,
   planChunks,
   turnGroups,
@@ -146,4 +147,43 @@ test('an imported session with no system head segments cleanly', () => {
   assert.equal(plan.chunks.length, 3);
   assert.equal(plan.chunks.flat().length, 8);
   assert.deepEqual(plan.staticPrefix, []);
+});
+
+test('maxChunkTokens caps ordinary chunks independently of the window', () => {
+  const messages = Array.from({ length: 10 }, () => ({ role: 'user', content: [text(400_000)] }));
+  const plan = planChunks({ messages }, { messageBudgetTokens: 1_000_000, maxChunkTokens: 120_000 });
+  assert.equal(plan.feasible, true);
+  assert.equal(plan.perChunkTokens, 120_000);
+  assert.equal(plan.chunks.length, 10);
+});
+
+test('an indivisible group above the soft cap is still allowed while it fits the window', () => {
+  const messages = [{ role: 'user', content: [text(600_000)] }];
+  const plan = planChunks({ messages }, { messageBudgetTokens: 1_000_000, maxChunkTokens: 120_000 });
+  assert.equal(plan.feasible, true);
+  assert.equal(plan.chunks.length, 1);
+  assert.equal(plan.perChunkTokens, 120_000);
+  assert.ok(plan.windowPerChunkTokens >= 150_000);
+});
+
+test('the planner reserves static prefix and carry inside the same scaled budget as the guard', () => {
+  const messages = [
+    { role: 'system', content: [text(72_000)] },
+    ...Array.from({ length: 8 }, () => ({ role: 'user', content: [text(320_000)] })),
+  ];
+  const budget = {
+    messageBudgetTokens: 983_040,
+    safetyFactor: 8,
+    summaryReserveTokens: 16_384,
+    instructionTokens: 13,
+    maxChunkTokens: 120_000,
+  };
+  const plan = planChunks({ messages }, budget);
+  assert.equal(plan.feasible, true);
+  assert.ok(plan.chunks.length > 1);
+  assert.ok(plan.windowPerChunkTokens > 0);
+  for (const chunk of plan.chunks) {
+    const tokens = plan.staticTokens + budget.summaryReserveTokens + estimateMsgs(chunk) + budget.instructionTokens;
+    assert.ok(tokens * budget.safetyFactor <= budget.messageBudgetTokens);
+  }
 });

@@ -59,13 +59,14 @@ export function apply(ctx, config = {}) {
     mode: config.mode === 'report' ? 'report' : 'segment',
     safetyFactor: number(config.safetyFactor, 2, 1),
     maxSafetyFactor: number(config.maxSafetyFactor, 8, 1),
+    maxChunkTokens: Math.floor(number(config.maxChunkTokens, 120_000, 0)),
     maxChunks: Math.floor(number(config.maxChunks, 0, 0)),
     summaryCarryTokens: Math.floor(number(config.summaryCarryTokens, 16_384, 1)),
     note,
   };
   const disposers = new Set();
   const seen = new Set();
-  note(`apply: mode=${options.mode} safety=${options.safetyFactor} cap=${options.maxSafetyFactor}`);
+  note(`apply: mode=${options.mode} safety=${options.safetyFactor} cap=${options.maxSafetyFactor} chunkCap=${options.maxChunkTokens}`);
 
   const attach = (engine, via, scoped) => {
     note(`attach attempt (${via}): engine=${engine?.constructor?.name ?? typeof engine}`);
